@@ -46,17 +46,47 @@ protected:
 public:
 	afx_msg void OnImageToGrey();
 	afx_msg void OnImageRestoreOriginal();
-	afx_msg void OnViewBmp();
 	afx_msg void OnFileSave();
-	afx_msg void OnFileOpenFread24();
+	afx_msg void OnFileOpenFread();
+	afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
 //bmp图像
 private:
 	BYTE* m_pBmpData = nullptr;         // fread 当前显示的数据（可修改）
 	BYTE* m_pBmpOriginalData = nullptr; // fread 原始数据备份
 	int   m_bmpWidth = 0;
 	int   m_bmpHeight = 0;
-	BOOL  m_bUseFread = FALSE;         // 标记当前是否 fread 模式
+	BOOL  m_bUseFread = FALSE;  // 标记当前是否 fread 模式
+	int   m_biBitCount = 0;        // 位深（1/4/8/24）
+	RGBQUAD* m_pPalette = nullptr; // 调色板指针（仅低位图使用）
+
+#pragma pack(push,1) // 保证字节对齐
+	typedef struct {
+		unsigned short bfType;      // 文件类型，必须是 "BM" (0x4D42)
+		unsigned int   bfSize;      // 文件大小
+		unsigned short bfReserved1; // 保留
+		unsigned short bfReserved2; // 保留
+		unsigned int   bfOffBits;   // 图像数据偏移
+	} BITMAPFILEHEADER_MY;
+	typedef struct {
+		unsigned int   biSize;          // 信息头大小
+		int            biWidth;         // 宽度
+		int            biHeight;        // 高度
+		unsigned short biPlanes;        // 平面数，必须为1
+		unsigned short biBitCount;      // 位数（24表示真彩）
+		unsigned int   biCompression;   // 压缩
+		unsigned int   biSizeImage;     // 图像大小
+		int            biXPelsPerMeter; // 水平分辨率
+		int            biYPelsPerMeter; // 垂直分辨率
+		unsigned int   biClrUsed;       // 使用的颜色数
+		unsigned int   biClrImportant;  // 重要颜色数
+	} BITMAPINFOHEADER_MY;
+#pragma pack(pop)
+private:
+	CPoint m_clickPoint;   // 鼠标点击坐标
 };
+
+
+
 
 
 #ifndef _DEBUG  // YY362View.cpp 中的调试版本

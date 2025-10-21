@@ -28,41 +28,19 @@ BEGIN_MESSAGE_MAP(CYY362View, CScrollView)
 	ON_COMMAND(ID_FILE_PRINT, &CScrollView::OnFilePrint)
 	ON_COMMAND(ID_FILE_PRINT_DIRECT, &CScrollView::OnFilePrint)
 	ON_COMMAND(ID_FILE_PRINT_PREVIEW, &CYY362View::OnFilePrintPreview)
-	//灰度化 - 返回原图
-	//ON_COMMAND(ID_IMAGE_TO_GRAY, &CYY362View::OnImageToGray)
-	//ON_COMMAND(ID_IMAGE_RESTORE_ORIGINAL, &CYY362View::OnImageRestoreOriginal)
+
 
 	ON_WM_CONTEXTMENU()
 	ON_WM_RBUTTONUP()
 	ON_COMMAND(ID_32772, &CYY362View::OnImageToGrey)
 	ON_COMMAND(ID_32773, &CYY362View::OnImageRestoreOriginal)
-	ON_COMMAND(ID_32775, &CYY362View::OnViewBmp)
+	ON_COMMAND(ID_32780, &CYY362View::OnFileOpenFread)
 	ON_COMMAND(ID_FILE_SAVE, &CYY362View::OnFileSave)
-	ON_COMMAND(ID_32777, &CYY362View::OnFileOpenFread24)
+	
+	ON_WM_LBUTTONDOWN()
 END_MESSAGE_MAP()
 
-#pragma pack(push,1) // 保证字节对齐
-typedef struct {
-	unsigned short bfType;      // 文件类型，必须是 "BM" (0x4D42)
-	unsigned int   bfSize;      // 文件大小
-	unsigned short bfReserved1; // 保留
-	unsigned short bfReserved2; // 保留
-	unsigned int   bfOffBits;   // 图像数据偏移
-} BITMAPFILEHEADER_MY;
-typedef struct {
-	unsigned int   biSize;          // 信息头大小
-	int            biWidth;         // 宽度
-	int            biHeight;        // 高度
-	unsigned short biPlanes;        // 平面数，必须为1
-	unsigned short biBitCount;      // 位数（24表示真彩）
-	unsigned int   biCompression;   // 压缩
-	unsigned int   biSizeImage;     // 图像大小
-	int            biXPelsPerMeter; // 水平分辨率
-	int            biYPelsPerMeter; // 垂直分辨率
-	unsigned int   biClrUsed;       // 使用的颜色数
-	unsigned int   biClrImportant;  // 重要颜色数
-} BITMAPINFOHEADER_MY;
-#pragma pack(pop)
+
 // CYY362View 构造/析构
 
 CYY362View::CYY362View() noexcept
@@ -92,37 +70,42 @@ void CYY362View::OnDraw(CDC* pDC)
 	if (!pDoc)
 		return;
 
-	// 绘制 BMP 图像
-	if (m_bUseFread) {
-		// fread 方式绘制
-		if (m_pBmpData) {
-			BITMAPINFO bmi;
-			ZeroMemory(&bmi, sizeof(BITMAPINFO));
-			bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-			bmi.bmiHeader.biWidth = m_bmpWidth;
-			bmi.bmiHeader.biHeight = m_bmpHeight; // 负数表示从上到下
-			bmi.bmiHeader.biPlanes = 1;
-			bmi.bmiHeader.biBitCount = 24;
-			bmi.bmiHeader.biCompression = BI_RGB;
+	if (m_bUseFread && m_pBmpData)
+	{
+		int colorCount = (m_biBitCount <= 8) ? (1 << m_biBitCount) : 0;
+		int bmiSize = sizeof(BITMAPINFOHEADER) + colorCount * sizeof(RGBQUAD);
 
-			::StretchDIBits(
-				pDC->GetSafeHdc(),
-				0, 0, m_bmpWidth, m_bmpHeight,
-				0, 0, m_bmpWidth, m_bmpHeight,
-				m_pBmpData,
-				&bmi,
-				DIB_RGB_COLORS,
-				SRCCOPY
-			);
-		}
-	}
-	else {
-		// 原来的 CImage 绘制
-		if (m_bmpImage != nullptr) {
-			m_bmpImage.Draw(pDC->GetSafeHdc(), 0, 0);
-		}
+		// 动态分配足够大的 BITMAPINFO
+		BITMAPINFO* pBMI = (BITMAPINFO*)new BYTE[bmiSize];
+		ZeroMemory(pBMI, bmiSize);
+
+		pBMI->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+		pBMI->bmiHeader.biWidth = m_bmpWidth;
+		pBMI->bmiHeader.biHeight = m_bmpHeight;
+		pBMI->bmiHeader.biPlanes = 1;
+		pBMI->bmiHeader.biBitCount = m_biBitCount;
+		pBMI->bmiHeader.biCompression = BI_RGB;
+
+		if (colorCount > 0 && m_pPalette)
+			memcpy(pBMI->bmiColors, m_pPalette, colorCount * sizeof(RGBQUAD));
+
+		::StretchDIBits(
+			pDC->GetSafeHdc(),
+			0, 0, m_bmpWidth, m_bmpHeight,
+			0, 0, m_bmpWidth, m_bmpHeight,
+			m_pBmpData,
+			pBMI,
+			DIB_RGB_COLORS,
+			SRCCOPY
+		);
+
+		delete[](BYTE*)pBMI; // 释放
 	}
 
+	else if (m_bmpImage != nullptr)
+	{
+		m_bmpImage.Draw(pDC->GetSafeHdc(), 0, 0);
+	}
 }
 
 
@@ -291,38 +274,7 @@ void CYY362View::OnImageRestoreOriginal()
 	}
 }
 
-void CYY362View::OnViewBmp()
-{
-	CFileDialog dlg(TRUE, _T("bmp"), nullptr, OFN_FILEMUSTEXIST, _T("BMP Files (*.bmp)|*.bmp||"));
-	if (dlg.DoModal() == IDOK)
-	{
-		CString strPath = dlg.GetPathName();
-
-		// 先销毁旧图像，防止资源未释放
-		m_bmpImage.Destroy();
-
-		if (FAILED(m_bmpImage.Load(strPath)))
-		{
-			AfxMessageBox(_T("无法加载BMP图片"));
-			return;
-		}
-		// 保存原始图像副本
-		m_bmpOriginal.Destroy();
-		m_bmpOriginal.Create(m_bmpImage.GetWidth(), m_bmpImage.GetHeight(), m_bmpImage.GetBPP());
-		m_bmpImage.BitBlt(m_bmpOriginal.GetDC(), 0, 0);
-		m_bmpOriginal.ReleaseDC();
-
-		// 设置滚动区域为图片大小
-		CSize sizeTotal;
-		sizeTotal.cx = m_bmpImage.GetWidth();
-		sizeTotal.cy = m_bmpImage.GetHeight();
-		SetScrollSizes(MM_TEXT, sizeTotal);
-
-		m_bUseFread = FALSE;
-		Invalidate(); // 刷新视图
-	}
-}  //CImage m_bmpImage;
-void CYY362View::OnFileOpenFread24()
+void CYY362View::OnFileOpenFread()
 {
 	CFileDialog dlg(TRUE, _T("bmp"), NULL, OFN_FILEMUSTEXIST, _T("Bitmap Files (*.bmp)|*.bmp||"));
 	if (dlg.DoModal() != IDOK) return;
@@ -331,53 +283,62 @@ void CYY362View::OnFileOpenFread24()
 	_tfopen_s(&fp, dlg.GetPathName(), _T("rb"));
 	if (!fp) return;
 
-	// 读取文件头
+	// === 文件头 ===
 	BITMAPFILEHEADER_MY fileHeader;
 	fread(&fileHeader, sizeof(fileHeader), 1, fp);
-	if (fileHeader.bfType != 0x4D42) { // "BM"
+	if (fileHeader.bfType != 0x4D42) {
 		fclose(fp);
 		AfxMessageBox(_T("不是有效的 BMP 文件"));
 		return;
 	}
 
-	// 读取信息头
+	// === 信息头 ===
 	BITMAPINFOHEADER_MY infoHeader;
 	fread(&infoHeader, sizeof(infoHeader), 1, fp);
 
-	if (infoHeader.biBitCount != 24) {
+	m_biBitCount = infoHeader.biBitCount;
+	if (m_biBitCount != 1 && m_biBitCount != 4 &&
+		m_biBitCount != 8 && m_biBitCount != 24) {
 		fclose(fp);
-		AfxMessageBox(_T("只支持24位真彩 BMP"));
+		AfxMessageBox(_T("只支持1/4/8/24位 BMP 文件"));
 		return;
 	}
 
 	m_bmpWidth = infoHeader.biWidth;
 	m_bmpHeight = abs(infoHeader.biHeight);
 
+	// === 调色板读取 ===
+	m_pPalette = nullptr;
+	int paletteCount = 0;
+	if (m_biBitCount <= 8) {
+		paletteCount = 1 << m_biBitCount;
+		m_pPalette = new RGBQUAD[paletteCount];
+		fread(m_pPalette, sizeof(RGBQUAD), paletteCount, fp);
+	}
 
-	// 分配图像数据
-	int lineBytes = ((m_bmpWidth * 3 + 3) / 4) * 4; // 每行按4字节对齐
+	// === 内存准备 ===
+	int lineBytes = ((m_bmpWidth * m_biBitCount + 31) / 32) * 4; // 按4字节对齐
 	int dataSize = lineBytes * m_bmpHeight;
-	if (m_pBmpData) delete[] m_pBmpData;
-	m_pBmpData = new BYTE[dataSize];
 
-	// 清理旧数据
 	if (m_pBmpData) { delete[] m_pBmpData; m_pBmpData = nullptr; }
 	if (m_pBmpOriginalData) { delete[] m_pBmpOriginalData; m_pBmpOriginalData = nullptr; }
 
 	m_pBmpData = new BYTE[dataSize];
 	m_pBmpOriginalData = new BYTE[dataSize];
 
-	// 跳到图像数据
+	// === 跳转并读取图像数据 ===
 	fseek(fp, fileHeader.bfOffBits, SEEK_SET);
 	fread(m_pBmpData, 1, dataSize, fp);
 	fclose(fp);
 
-	// 复制一份备份
 	memcpy(m_pBmpOriginalData, m_pBmpData, dataSize);
 
 	m_bUseFread = TRUE;
-	Invalidate(); // 触发重绘
-} //fread 方式读取的图像数据
+	Invalidate();
+
+
+}
+
 
 
 void CYY362View::OnFileSave()
@@ -400,4 +361,49 @@ void CYY362View::OnFileSave()
 	else {
 		AfxMessageBox(_T("保存成功"));
 	}
+}
+
+
+
+void CYY362View::OnLButtonDown(UINT nFlags, CPoint point)
+{
+	if (!m_pBmpData) return;
+
+	int x = point.x;
+	int y = m_bmpHeight - 1 - point.y;  // BMP 数据自底向上存储
+	if (x < 0 || y < 0 || x >= m_bmpWidth || y >= m_bmpHeight) return;
+
+	int lineBytes = ((m_bmpWidth * m_biBitCount + 31) / 32) * 4;
+	BYTE R = 0, G = 0, B = 0;
+
+	if (m_biBitCount == 24) {
+		BYTE* pixel = m_pBmpData + y * lineBytes + x * 3;
+		B = pixel[0];
+		G = pixel[1];
+		R = pixel[2];
+	}
+	else if (m_biBitCount <= 8 && m_pPalette) {
+		// 索引色
+		int bitsPerPixel = m_biBitCount;
+		int index;
+		BYTE* line = m_pBmpData + y * lineBytes;
+
+		if (bitsPerPixel == 8)
+			index = line[x];
+		else if (bitsPerPixel == 4)
+			index = (x % 2 == 0) ? (line[x / 2] >> 4) : (line[x / 2] & 0x0F);
+		else if (bitsPerPixel == 1)
+			index = (line[x / 8] >> (7 - (x % 8))) & 0x01;
+		else
+			return;
+
+		RGBQUAD color = m_pPalette[index];
+		R = color.rgbRed;
+		G = color.rgbGreen;
+		B = color.rgbBlue;
+	}
+
+	CString msg;
+	msg.Format(_T("像素坐标: (%d, %d)\nR=%d, G=%d, B=%d"), x, y, R, G, B);
+	AfxMessageBox(msg);
 }
