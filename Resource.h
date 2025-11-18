@@ -2,6 +2,7 @@
 // Microsoft Visual C++ 生成的包含文件。
 // 供 YY362.rc 使用
 //
+#define IDD_HISTOGRAM_DLG               9
 #define IDD_ABOUTBOX                    100
 #define IDP_OLE_INIT_FAILED             100
 #define IDR_POPUP_EDIT                  119
@@ -22,7 +23,6 @@
 #define ID_OPEN                         136
 #define ID_OPEN_WITH                    137
 #define ID_DUMMY_COMPILE                138
-#define ID_CLASS_ADD_MEMBER_FUNCTION    139
 #define ID_CLASS_ADD_MEMBER_VARIABLE    140
 #define ID_CLASS_DEFINITION             141
 #define ID_CLASS_PROPERTIES             142
@@ -85,27 +85,25 @@
 #define IDS_EXPLORER                    305
 #define IDS_EDIT_MENU                   306
 #define IDR_MENU1                       312
-#define IDR_TOOLBAR1                    313
-#define ID_32771                        32771
+#define IDC_COMBO_CHANNEL               1002
+#define IDC_STATIC_HISTO                1003
 #define ID_32772                        32772
 #define ID_32773                        32773
-#define ID_BUTTON32774                  32774
-#define ID_32775                        32775
-#define ID_32776                        32776
-#define ID_32777                        32777
-#define ID_32778                        32778
-#define ID_32779                        32779
-#define ID_32780                        32780
-#define ID_32781                        32781
-#define ID_32782                        32782
+#define ID_GRAY                         32783
+#define ID_GRAYGRAPH                    32789
+#define ID_HZ                           32791
+#define ID_Hz                           32791
+#define ID_Ln                           32805
+#define ID_BUTTON32806                  32806
+#define ID_Lc                           32806
 
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        316
-#define _APS_NEXT_COMMAND_VALUE         32783
-#define _APS_NEXT_CONTROL_VALUE         1000
+#define _APS_NEXT_RESOURCE_VALUE        324
+#define _APS_NEXT_COMMAND_VALUE         32807
+#define _APS_NEXT_CONTROL_VALUE         1007
 #define _APS_NEXT_SYMED_VALUE           310
 #endif
 #endif

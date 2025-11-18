@@ -2,6 +2,7 @@
 //
 
 #pragma once
+#include <vector>
 
 class CYY362View : public CScrollView
 {
@@ -44,12 +45,22 @@ protected:
 	afx_msg void OnContextMenu(CWnd* pWnd, CPoint point);
 	DECLARE_MESSAGE_MAP()
 public:
+	afx_msg bool GetPixelRGB(int x, int y, BYTE& r, BYTE& g, BYTE& b);
 	afx_msg void OnImageToGrey();
-	afx_msg void OnImageRestoreOriginal();
 	afx_msg void OnFileSave();
 	afx_msg void OnFileOpenFread();
-	afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
-//bmp图像
+	afx_msg void OnMouseMove(UINT nFlags, CPoint point);
+	afx_msg void ComputeHistogram(
+		std::vector<int>& histR,
+		std::vector<int>& histG,
+		std::vector<int>& histB,
+		bool& isGray);
+	afx_msg void OnHistogram();
+	afx_msg void OnHistEqualization();
+	//反色
+	afx_msg void OnLinearInvert();  // 反色
+	afx_msg void OnLinearContrast(); // 线性拉伸（对比度增强）
+	//bmp图像
 private:
 	BYTE* m_pBmpData = nullptr;         // fread 当前显示的数据（可修改）
 	BYTE* m_pBmpOriginalData = nullptr; // fread 原始数据备份

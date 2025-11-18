@@ -20,7 +20,7 @@ public:
 
 // 操作
 public:
-
+	CMFCStatusBar* GetStatusBarCtrlPtr() { return &m_wndStatusBar; }
 // 重写
 public:
 	virtual BOOL PreCreateWindow(CREATESTRUCT& cs);

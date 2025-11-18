@@ -33,7 +33,7 @@ END_MESSAGE_MAP()
 
 CYY362App::CYY362App() noexcept
 {
-	m_bHiColorIcons = TRUE;
+	m_bHiColorIcons = 1;
 
 
 	m_nAppLook = 0;

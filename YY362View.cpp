@@ -2,6 +2,8 @@
 //
 
 #include "pch.h"
+#include "MainFrm.h"
+
 #include "framework.h"
 // SHARED_HANDLERS 可以在实现预览、缩略图和搜索筛选器句柄的
 // ATL 项目中进行定义，并允许与该项目共享文档代码。
@@ -11,6 +13,11 @@
 
 #include "YY362Doc.h"
 #include "YY362View.h"
+#include "CHistogramDlg.h"
+
+
+#include <vector>
+#include <algorithm>  // 若使用 max_element
 
 #include <atlimage.h>
 
@@ -28,14 +35,18 @@ BEGIN_MESSAGE_MAP(CYY362View, CScrollView)
 	ON_COMMAND(ID_FILE_PRINT, &CScrollView::OnFilePrint)
 	ON_COMMAND(ID_FILE_PRINT_DIRECT, &CScrollView::OnFilePrint)
 	ON_COMMAND(ID_FILE_PRINT_PREVIEW, &CYY362View::OnFilePrintPreview)
+	ON_COMMAND(ID_Ln, & CYY362View::OnLinearInvert)
+	ON_COMMAND(ID_Lc, &CYY362View::OnLinearContrast)
+	ON_COMMAND(ID_Hz, &CYY362View::OnHistEqualization)
 
+	ON_WM_MOUSEMOVE()
 	ON_WM_CONTEXTMENU()
-	ON_WM_RBUTTONUP()
 	ON_COMMAND(ID_32772, &CYY362View::OnImageToGrey)
-	ON_COMMAND(ID_32773, &CYY362View::OnImageRestoreOriginal)
-	ON_COMMAND(ID_32780, &CYY362View::OnFileOpenFread)
+	ON_COMMAND(ID_GRAY, &CYY362View::OnImageToGrey)
+	ON_COMMAND(ID_GRAYGRAPH, &CYY362View::OnHistogram)
+	ON_COMMAND(ID_FILE_OPEN, &CYY362View::OnFileOpenFread)
 	ON_COMMAND(ID_FILE_SAVE, &CYY362View::OnFileSave)
-	
+
 	ON_WM_LBUTTONDOWN()
 END_MESSAGE_MAP()
 
@@ -112,30 +123,10 @@ void CYY362View::OnDraw(CDC* pDC)
 
 void CYY362View::OnInitialUpdate()
 {
-//	CScrollView::OnInitialUpdate();
-
-	// 加载 BMP 文件
-	HRESULT hr = m_bmpImage.Load(_T("Samples/24位真彩.bmp")); // 替换为你的  文件名
-	if (FAILED(hr)) {
-		AfxMessageBox(_T("无法加载BMP图片"));
-	}
-	else {
-		// 保存原始图像副本
-		m_bmpOriginal.Destroy();
-		m_bmpOriginal.Create(m_bmpImage.GetWidth(), m_bmpImage.GetHeight(), m_bmpImage.GetBPP());
-		m_bmpImage.BitBlt(m_bmpOriginal.GetDC(), 0, 0);
-		m_bmpOriginal.ReleaseDC();
-	}
-
-	// 设置滚动区域为图片大小
 	CSize sizeTotal;
-	sizeTotal.cx = m_bmpImage.GetWidth();
-	sizeTotal.cy = m_bmpImage.GetHeight();
+	sizeTotal.cx = 1000; // 默认宽度，可自行设定
+	sizeTotal.cy = 800;  // 默认高度
 	SetScrollSizes(MM_TEXT, sizeTotal);
-
-	// TODO: 计算此视图的合计大小
-	//sizeTotal.cx = sizeTotal.cy = 100;
-	//SetScrollSizes(MM_TEXT, sizeTotal);
 }
 
 
@@ -202,77 +193,72 @@ CYY362Doc* CYY362View::GetDocument() const // 非调试版本是内联的
 
 // CYY362View 消息处理程序
 
+//转成灰度
 void CYY362View::OnImageToGrey() // 24位真彩
 {
+	if (!m_bUseFread || !m_pBmpData) return;
 	if (m_bUseFread) {
-		if (!m_pBmpData) return;
-
-		int lineBytes = ((m_bmpWidth * 3 + 3) / 4) * 4;
-
+	int lineBytes = ((m_bmpWidth * m_biBitCount + 31) / 32) * 4;
+	if (m_biBitCount == 24) {
 		for (int y = 0; y < m_bmpHeight; ++y) {
 			BYTE* pLine = m_pBmpData + y * lineBytes;
 			for (int x = 0; x < m_bmpWidth; ++x) {
-				BYTE* pPixel = pLine + x * 3; // BGR顺序
-				BYTE b = pPixel[0];
-				BYTE g = pPixel[1];
-				BYTE r = pPixel[2];
-				BYTE gray = static_cast<BYTE>(0.299 * r + 0.587 * g + 0.114 * b);
-				pPixel[0] = gray;
-				pPixel[1] = gray;
-				pPixel[2] = gray;
-			}
-		}
-		Invalidate();
-	}
-	else {
-		// CImage逻辑
-		if (m_bmpImage.IsNull()) return;
-
-		int width = m_bmpImage.GetWidth();
-		int height = m_bmpImage.GetHeight();
-
-		for (int y = 0; y < height; ++y) {
-			BYTE* pLine = (BYTE*)m_bmpImage.GetPixelAddress(0, y);
-			for (int x = 0; x < width; ++x) {
 				BYTE* pPixel = pLine + x * 3;
-				BYTE b = pPixel[0];
-				BYTE g = pPixel[1];
-				BYTE r = pPixel[2];
-				BYTE gray = static_cast<BYTE>(0.299 * r + 0.587 * g + 0.114 * b);
-				pPixel[0] = gray;
-				pPixel[1] = gray;
-				pPixel[2] = gray;
+				BYTE gray = static_cast<BYTE>(0.299 * pPixel[2] + 0.587 * pPixel[1] + 0.114 * pPixel[0]);
+				pPixel[0] = pPixel[1] = pPixel[2] = gray;
 			}
 		}
-		Invalidate();
 	}
+	else if (m_biBitCount == 8) {
+		for (int y = 0; y < m_bmpHeight; ++y) {
+			BYTE* pLine = m_pBmpData + y * lineBytes;
+			for (int x = 0; x < m_bmpWidth; ++x) {
+				BYTE index = pLine[x];
+				RGBQUAD color = m_pPalette[index];
+				BYTE gray = static_cast<BYTE>((color.rgbRed + color.rgbGreen + color.rgbBlue) / 3);
+				pLine[x] = gray;  // 写入灰度值索引
+			}
+		}
+
+		for (int i = 0; i < 256; ++i)
+			m_pPalette[i] = RGBQUAD{ static_cast<BYTE>(i), static_cast<BYTE>(i), static_cast<BYTE>(i), 0 };
+	}
+	else if (m_biBitCount == 4) {
+			for (int y = 0; y < m_bmpHeight; ++y) {
+			BYTE* pLine = m_pBmpData + y * lineBytes;
+			for (int x = 0; x < m_bmpWidth; ++x) {
+				// 每字节2像素，高4位和低4位
+				BYTE byte = pLine[x / 2];
+				BYTE index = (x % 2 == 0) ? (byte >> 4) : (byte & 0x0F);
+				RGBQUAD color = m_pPalette[index];
+				BYTE gray = static_cast<BYTE>((color.rgbRed + color.rgbGreen + color.rgbBlue) / 3);
+				BYTE newIndex = static_cast<BYTE>(gray * 15 / 255); // 映射回0–15
+				if (x % 2 == 0)
+					pLine[x / 2] = (newIndex << 4) | (pLine[x / 2] & 0x0F);
+				else
+					pLine[x / 2] = (pLine[x / 2] & 0xF0) | newIndex;
+			}
+		}
+		for (int i = 0; i < 16; ++i) {
+			BYTE gray = static_cast<BYTE>(i * 255 / 15);
+			m_pPalette[i] = RGBQUAD{
+				static_cast<BYTE>(gray),
+				static_cast<BYTE>(gray),
+				static_cast<BYTE>(gray),
+				static_cast<BYTE>(0)
+			};
+		}
+	}
+	else if (m_biBitCount == 1 && m_pPalette) {
+		m_pPalette[0].rgbBlue = m_pPalette[0].rgbGreen = m_pPalette[0].rgbRed = 0;
+		m_pPalette[1].rgbBlue = m_pPalette[1].rgbGreen = m_pPalette[1].rgbRed = 255;
+	}
+
+	Invalidate();
 }
-
-
-void CYY362View::OnImageRestoreOriginal()
-{
-	if (m_bUseFread) {
-		if (!m_pBmpOriginalData || !m_pBmpData) return;
-
-		int lineBytes = ((m_bmpWidth * 3 + 3) / 4) * 4;
-		int dataSize = lineBytes * m_bmpHeight;
-		memcpy(m_pBmpData, m_pBmpOriginalData, dataSize);
-
-		Invalidate();
-	}
-	else {
-		// CImage逻辑
-		if (m_bmpOriginal.IsNull()) return;
-
-		m_bmpImage.Destroy();
-		m_bmpImage.Create(m_bmpOriginal.GetWidth(), m_bmpOriginal.GetHeight(), m_bmpOriginal.GetBPP());
-		m_bmpOriginal.BitBlt(m_bmpImage.GetDC(), 0, 0);
-		m_bmpImage.ReleaseDC();
-
-		Invalidate();
-	}
+	
 }
-
+//打开BMP
 void CYY362View::OnFileOpenFread()
 {
 	CFileDialog dlg(TRUE, _T("bmp"), NULL, OFN_FILEMUSTEXIST, _T("Bitmap Files (*.bmp)|*.bmp||"));
@@ -338,8 +324,7 @@ void CYY362View::OnFileOpenFread()
 
 }
 
-
-
+//存储
 void CYY362View::OnFileSave()
 {
 	if (m_bmpImage.IsNull()) {
@@ -363,29 +348,25 @@ void CYY362View::OnFileSave()
 }
 
 
-
-void CYY362View::OnLButtonDown(UINT nFlags, CPoint point)
+//获取指定像素的RGB值
+bool CYY362View::GetPixelRGB(int x, int y, BYTE& R, BYTE& G, BYTE& B)
 {
-	if (!m_pBmpData) return;
-
-	int x = point.x;
-	int y = m_bmpHeight - 1 - point.y;  // BMP 数据自底向上存储
-	if (x < 0 || y < 0 || x >= m_bmpWidth || y >= m_bmpHeight) return;
+	if (!m_pBmpData) return false;
+	if (x < 0 || y < 0 || x >= m_bmpWidth || y >= m_bmpHeight) return false;
 
 	int lineBytes = ((m_bmpWidth * m_biBitCount + 31) / 32) * 4;
-	BYTE R = 0, G = 0, B = 0;
+	R = G = B = 0;
 
 	if (m_biBitCount == 24) {
-		BYTE* pixel = m_pBmpData + y * lineBytes + x * 3;
+		BYTE* pixel = m_pBmpData + (m_bmpHeight - 1 - y) * lineBytes + x * 3;
 		B = pixel[0];
 		G = pixel[1];
 		R = pixel[2];
 	}
 	else if (m_biBitCount <= 8 && m_pPalette) {
-		// 索引色
 		int bitsPerPixel = m_biBitCount;
 		int index;
-		BYTE* line = m_pBmpData + y * lineBytes;
+		BYTE* line = m_pBmpData + (m_bmpHeight - 1 - y) * lineBytes;
 
 		if (bitsPerPixel == 8)
 			index = line[x];
@@ -394,15 +375,297 @@ void CYY362View::OnLButtonDown(UINT nFlags, CPoint point)
 		else if (bitsPerPixel == 1)
 			index = (line[x / 8] >> (7 - (x % 8))) & 0x01;
 		else
-			return;
+			return false;
 
 		RGBQUAD color = m_pPalette[index];
 		R = color.rgbRed;
 		G = color.rgbGreen;
 		B = color.rgbBlue;
 	}
+	else return false;
+
+	return true;
+}
+//鼠标移动显示像素	
+void CYY362View::OnMouseMove(UINT nFlags, CPoint point)
+{
+	BYTE R, G, B;
+	int x = point.x;
+	int y = point.y;
+
+	CMainFrame* pFrame = (CMainFrame*)AfxGetMainWnd();
+	if (!pFrame || !pFrame->GetStatusBarCtrlPtr()) return;
+
+	if (!GetPixelRGB(x, y, R, G, B)) {
+		pFrame->GetStatusBarCtrlPtr()->SetPaneText(0, _T("就绪"));
+		return;
+	}
 
 	CString msg;
-	msg.Format(_T("像素坐标: (%d, %d)\nR=%d, G=%d, B=%d"), x, y, R, G, B);
-	AfxMessageBox(msg);
+	msg.Format(_T("坐标: (%d, %d)   R=%d, G=%d, B=%d"), x, y, R, G, B);
+	pFrame->GetStatusBarCtrlPtr()->SetPaneText(0, msg);
+
+	CView::OnMouseMove(nFlags, point);
+}
+
+//统计直方图
+void CYY362View::ComputeHistogram(
+	std::vector<int>& histR,
+	std::vector<int>& histG,
+	std::vector<int>& histB,
+	bool& isGray)
+{
+	histR.assign(256, 0);
+	histG.assign(256, 0);
+	histB.assign(256, 0);
+	isGray = false;
+
+	if (!m_pBmpData) return;
+
+	int lineBytes = ((m_bmpWidth * m_biBitCount + 31) / 32) * 4;
+
+
+	if (m_biBitCount == 24) {
+		isGray = false;
+
+		for (int y = 0; y < m_bmpHeight; ++y) {
+			BYTE* row = m_pBmpData + (m_bmpHeight - 1 - y) * lineBytes;
+			for (int x = 0; x < m_bmpWidth; ++x) {
+				BYTE B = row[x * 3 + 0];
+				BYTE G = row[x * 3 + 1];
+				BYTE R = row[x * 3 + 2];
+
+				histR[R]++;
+				histG[G]++;
+				histB[B]++;
+			}
+		}
+	}
+
+	else if (m_biBitCount <= 8 && m_pPalette)  // 8/4/1 位图像
+	{
+		isGray = false;  // 注意：调色板图像仍可能是彩色
+		int bitsPerPixel = m_biBitCount;
+		int lineBytes = ((m_bmpWidth * bitsPerPixel + 31) / 32) * 4;
+
+		for (int y = 0; y < m_bmpHeight; ++y)
+		{
+			BYTE* row = m_pBmpData + (m_bmpHeight - 1 - y) * lineBytes;
+
+			for (int x = 0; x < m_bmpWidth; ++x)
+			{
+				int index = 0;
+				if (bitsPerPixel == 8)
+					index = row[x];
+				else if (bitsPerPixel == 4)
+					index = (x % 2 == 0) ? (row[x / 2] >> 4) : (row[x / 2] & 0x0F);
+				else if (bitsPerPixel == 1)
+					index = (row[x / 8] >> (7 - (x % 8))) & 0x01;
+
+				RGBQUAD c = m_pPalette[index];
+				histR[c.rgbRed]++;
+				histG[c.rgbGreen]++;
+				histB[c.rgbBlue]++;
+			}
+		}
+	}
+
+}
+
+
+
+
+void CYY362View::OnHistogram()
+{
+	std::vector<int> histR, histG, histB;
+	bool isGray;
+	ComputeHistogram(histR, histG, histB, isGray);
+
+	CHistogramDlg dlg(histR, histG, histB, isGray);
+	dlg.DoModal();
+}
+
+
+//线性点运算—反色
+void CYY362View::OnLinearInvert()
+{
+	if (!m_bUseFread || !m_pBmpData) {
+		AfxMessageBox(_T("请先打开图像！"));
+		return;
+	}
+
+	if (m_biBitCount == 24)
+	{
+		int lineBytes = ((m_bmpWidth * 24 + 31) / 32) * 4;
+		for (int y = 0; y < m_bmpHeight; ++y) {
+			BYTE* pLine = m_pBmpData + y * lineBytes;
+			for (int x = 0; x < m_bmpWidth * 3; ++x) {
+				pLine[x] = 255 - pLine[x];
+			}
+		}
+	}
+	else if (m_biBitCount <= 8 && m_pPalette)
+	{
+		int colorCount = 1 << m_biBitCount;
+		for (int i = 0; i < colorCount; ++i) {
+			m_pPalette[i].rgbRed = 255 - m_pPalette[i].rgbRed;
+			m_pPalette[i].rgbGreen = 255 - m_pPalette[i].rgbGreen;
+			m_pPalette[i].rgbBlue = 255 - m_pPalette[i].rgbBlue;
+		}
+	}
+
+	Invalidate(); 
+}
+
+//线性点运算—增加对比度
+void CYY362View::OnLinearContrast()
+{
+	// k > 1.0 增强对比度
+	// k < 1.0 降低对比度
+	// k = 1.0 原图
+	double k = 1.1;
+
+	if (!m_bUseFread || !m_pBmpData) {
+		AfxMessageBox(_T("请先打开图像！"));
+		return;
+	}
+
+	auto CalcContrast = [k](BYTE val) -> BYTE {
+		int newVal = static_cast<int>(k * (val - 127) + 127);
+		if (newVal > 255) return 255;
+		if (newVal < 0) return 0;
+		return static_cast<BYTE>(newVal);
+		};
+
+	if (m_biBitCount == 24)
+	{
+		int lineBytes = ((m_bmpWidth * 24 + 31) / 32) * 4;
+		for (int y = 0; y < m_bmpHeight; ++y) {
+			BYTE* pLine = m_pBmpData + y * lineBytes;
+			for (int x = 0; x < m_bmpWidth * 3; ++x) {
+				pLine[x] = CalcContrast(pLine[x]);
+			}
+		}
+	}
+	else if (m_biBitCount <= 8 && m_pPalette)
+	{
+		int colorCount = 1 << m_biBitCount;
+		for (int i = 0; i < colorCount; ++i) {
+			m_pPalette[i].rgbRed = CalcContrast(m_pPalette[i].rgbRed);
+			m_pPalette[i].rgbGreen = CalcContrast(m_pPalette[i].rgbGreen);
+			m_pPalette[i].rgbBlue = CalcContrast(m_pPalette[i].rgbBlue);
+		}
+	}
+
+	Invalidate();
+}
+
+//直方图均衡化
+void CYY362View::OnHistEqualization()
+{
+	if (!m_bUseFread || !m_pBmpData) {
+		AfxMessageBox(_T("请先打开图像！"));
+		return;
+	}
+
+	int totalPixels = m_bmpWidth * m_bmpHeight;
+	if (totalPixels == 0) return;
+
+
+	if (m_biBitCount == 24)
+	{
+
+		long histR[256] = { 0 }, histG[256] = { 0 }, histB[256] = { 0 };
+		int lineBytes = ((m_bmpWidth * 24 + 31) / 32) * 4;
+
+		for (int y = 0; y < m_bmpHeight; ++y) {
+			BYTE* pLine = m_pBmpData + y * lineBytes;
+			for (int x = 0; x < m_bmpWidth; ++x) {
+				histB[pLine[x * 3 + 0]]++;
+				histG[pLine[x * 3 + 1]]++;
+				histR[pLine[x * 3 + 2]]++;
+			}
+		}
+
+
+		BYTE lutR[256], lutG[256], lutB[256];
+		double sumR = 0, sumG = 0, sumB = 0;
+		double scale = 255.0 / totalPixels;
+
+		for (int i = 0; i < 256; ++i) {
+			sumR += histR[i];
+			sumG += histG[i];
+			sumB += histB[i];
+
+			lutR[i] = static_cast<BYTE>(sumR * scale + 0.5);
+			lutG[i] = static_cast<BYTE>(sumG * scale + 0.5);
+			lutB[i] = static_cast<BYTE>(sumB * scale + 0.5);
+		}
+
+
+		for (int y = 0; y < m_bmpHeight; ++y) {
+			BYTE* pLine = m_pBmpData + y * lineBytes;
+			for (int x = 0; x < m_bmpWidth; ++x) {
+				pLine[x * 3 + 0] = lutB[pLine[x * 3 + 0]];
+				pLine[x * 3 + 1] = lutG[pLine[x * 3 + 1]];
+				pLine[x * 3 + 2] = lutR[pLine[x * 3 + 2]];
+			}
+		}
+	}
+
+	else if (m_biBitCount == 8 && m_pPalette)
+	{
+
+		long hist[256] = { 0 };
+		int lineBytes = ((m_bmpWidth * 8 + 31) / 32) * 4;
+
+		for (int y = 0; y < m_bmpHeight; ++y) {
+			BYTE* pLine = m_pBmpData + y * lineBytes;
+			for (int x = 0; x < m_bmpWidth; ++x) {
+				BYTE index = pLine[x];
+				RGBQUAD c = m_pPalette[index];
+				int Y = (int)(0.299 * c.rgbRed + 0.587 * c.rgbGreen + 0.114 * c.rgbBlue);
+				if (Y < 0) Y = 0; if (Y > 255) Y = 255;
+				hist[Y]++;
+			}
+		}
+
+
+		BYTE lutY[256];
+		double sum = 0;
+		double scale = 255.0 / totalPixels;
+
+		for (int i = 0; i < 256; ++i) {
+			sum += hist[i];
+			lutY[i] = static_cast<BYTE>(sum * scale + 0.5);
+		}
+
+
+		for (int i = 0; i < 256; ++i) {
+			RGBQUAD& c = m_pPalette[i];
+
+			double oldY = 0.299 * c.rgbRed + 0.587 * c.rgbGreen + 0.114 * c.rgbBlue;
+			if (oldY < 1.0) oldY = 1.0; 
+
+			double newY = lutY[(int)oldY];
+
+
+			double ratio = newY / oldY;
+
+
+			double r = c.rgbRed * ratio;
+			double g = c.rgbGreen * ratio;
+			double b = c.rgbBlue * ratio;
+
+
+			if (r > 255) r = 255;
+			if (g > 255) g = 255;
+			if (b > 255) b = 255;
+
+			c.rgbRed = (BYTE)r;
+			c.rgbGreen = (BYTE)g;
+			c.rgbBlue = (BYTE)b;
+		}
+	}
+	Invalidate();
 }
